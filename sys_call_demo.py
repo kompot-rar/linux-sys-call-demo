@@ -1,50 +1,70 @@
-import math
-import sys
-import time
+#!/usr/bin/env python3
 import os
-from multiprocessing import Pool
+import socket
+import time
 
-def calculate_pi(iterations):
-    # This function is CPU-intensive
-    res = 0.0
-    for i in range(iterations):
-        res += (1.0 / (i * 2 + 1)) if i % 2 == 0 else (-1.0 / (i * 2 + 1))
-    return res * 4
+"""
+Demo script for learning 'strace' tool.
+Performs simple I/O and network operations to generate
+readable system calls (syscalls).
 
-def worker_function(dummy_arg):
-    """Worker function to run CPU-intensive task."""
-    iterations_per_run = 1000 # Adjust for granularity
-    # Keep the worker busy for a while
-    start_time_worker = time.time()
-    # Let workers run until the main process terminates them or after a shorter period
-    # To avoid workers outliving the main script's intended run time
-    while time.time() - start_time_worker < 30: # Max 30s per worker, main script will terminate pool earlier
-        calculate_pi(iterations_per_run)
-    return "Worker finished"
+Expected syscalls:
+- openat, write, read, close, unlink (Files)
+- socket, connect, sendto (Network)
+- nanosleep (Delays)
+"""
+
+def demo_file_io():
+    filename = "strace_demo_artifact.txt"
+    print(f"\n--- [PID {os.getpid()}] FILE I/O: Create, Write, Read, Delete ---")
+    
+    # SYSCALL: openat(AT_FDCWD, "strace_demo_artifact.txt", O_WRONLY|O_CREAT|O_TRUNC...)
+    # SYSCALL: write(...)
+    print(f"-> Writing data to {filename}...")
+    with open(filename, "w") as f:
+        f.write("This is a test entry for strace.\n" * 10)
+    
+    # SYSCALL: openat(..., O_RDONLY...)
+    # SYSCALL: read(...)
+    print(f"-> Reading data from {filename}...")
+    with open(filename, "r") as f:
+        _ = f.read()
+        
+    # SYSCALL: unlink(...)
+    print(f"-> Deleting file {filename}...")
+    os.remove(filename)
+
+def demo_network():
+    print(f"\n--- [PID {os.getpid()}] NETWORK: Socket, Connect, Send ---")
+    host = "8.8.8.8" # Google DNS
+    port = 53
+    
+    # SYSCALL: socket(AF_INET, SOCK_DGRAM, IPPROTO_IP)
+    print(f"-> Opening UDP socket...")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    
+    try:
+        # SYSCALL: connect(...)
+        print(f"-> Connecting to {host}:{port}...")
+        sock.connect((host, port))
+        
+        # SYSCALL: sendto(...)
+        print(f"-> Sending empty packet...")
+        sock.send(b"\x00")
+    except Exception as e:
+        print(f"Network error (normal in offline mode): {e}")
+    finally:
+        # SYSCALL: close(...)
+        print(f"-> Closing socket.")
+        sock.close()
 
 if __name__ == "__main__":
-    print("--- Starting Multi-Core CPU Hog script ---")
+    print(f"Starting sys_call_demo. PID: {os.getpid()}")
+    # SYSCALL: nanosleep
+    time.sleep(1) 
     
-    num_cores = os.cpu_count()
-    if num_cores is None:
-        print("Could not determine number of CPU cores, defaulting to 2.", file=sys.stderr)
-        num_cores = 2
+    demo_file_io()
+    time.sleep(0.5)
+    demo_network()
     
-    print(f"Detected {num_cores} CPU cores. Spawning {num_cores} processes.")
-
-    # Create a pool of worker processes
-    with Pool(num_cores) as pool:
-        print(f"CPU hogging for up to 35 seconds...") # Zmieniono komunikat
-        
-        start_time_main = time.time()
-        results = []
-        # Main script runs for max 35 minutes
-        while time.time() - start_time_main < 35: # Zmieniono na 35 sekund
-            # Run the worker_function on all cores
-            # We map over a list of dummy arguments to ensure all workers are busy
-            _ = pool.map(worker_function, [None] * num_cores)
-            
-            # Small sleep to allow btop to refresh and not flood the console with prints if workers are too fast
-            time.sleep(0.1) 
-            
-        print("--- Multi-Core CPU Hog script finished ---")
+    print("\nEnd of demonstration.")
